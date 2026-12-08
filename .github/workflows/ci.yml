@@ -5,6 +5,10 @@ on:
     branches: [main]
   pull_request:
     branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
 
 jobs:
   test-and-build:
@@ -16,7 +20,16 @@ jobs:
     runs-on: ${{ matrix.os }}
 
     steps:
-      - uses: actions/checkout@v4
+      - name: Checkout repository (SHA-256 compatible)
+        shell: bash
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          find . -mindepth 1 -maxdepth 1 -exec rm -rf {} +
+          REPO_URL="https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
+          git clone --no-checkout --depth=1 "$REPO_URL" .
+          git fetch --depth=1 origin "${GITHUB_REF}"
+          git checkout --detach FETCH_HEAD
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
@@ -27,11 +40,16 @@ jobs:
       - name: Setup Rust
         uses: dtolnay/rust-toolchain@stable
 
+      - name: Rust cache
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+
       - name: Install Linux system dependencies
         if: matrix.os == 'ubuntu-latest'
         run: |
           sudo apt-get update
-          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf libdbus-1-dev pkg-config
+          sudo apt-get install -y libwebkit2gtk-4.1-dev build-essential curl wget file libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev patchelf libdbus-1-dev pkg-config
 
       - name: Install frontend dependencies
         run: npm ci
@@ -42,3 +60,36 @@ jobs:
       - name: Run Rust backend tests
         working-directory: src-tauri
         run: cargo test --verbose
+
+      - name: Build portable Windows executable
+        if: matrix.os == 'windows-latest'
+        run: npm run tauri:build:portable
+
+      - name: Upload Windows portable executable
+        if: matrix.os == 'windows-latest'
+        uses: actions/upload-artifact@v4
+        with:
+          name: npmrc-studio-windows-portable
+          path: src-tauri/target/release/npmrc-studio.exe
+
+      - name: Build portable macOS app bundle
+        if: matrix.os == 'macos-latest'
+        run: npx tauri build --bundles app
+
+      - name: Upload macOS app bundle
+        if: matrix.os == 'macos-latest'
+        uses: actions/upload-artifact@v4
+        with:
+          name: npmrc-studio-macos-app
+          path: src-tauri/target/release/bundle/macos/npmrc Studio.app
+
+      - name: Build portable Linux executable
+        if: matrix.os == 'ubuntu-latest'
+        run: npm run tauri:build:portable
+
+      - name: Upload Linux portable executable
+        if: matrix.os == 'ubuntu-latest'
+        uses: actions/upload-artifact@v4
+        with:
+          name: npmrc-studio-linux-portable
+          path: src-tauri/target/release/npmrc-studio
