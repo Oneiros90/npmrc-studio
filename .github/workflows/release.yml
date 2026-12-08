@@ -2,9 +2,14 @@ name: Release Portable Builds
 
 on:
   push:
+    branches: [main]
     tags:
       - "v*"
   workflow_dispatch:
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: true
 
 permissions:
   contents: write
@@ -19,7 +24,7 @@ jobs:
             args: "--no-bundle"
           - platform: macos-latest
             args: "--target universal-apple-darwin"
-          - platform: ubuntu-latest
+          - platform: ubuntu-22.04
             args: ""
 
     runs-on: ${{ matrix.platform }}
@@ -47,8 +52,13 @@ jobs:
         with:
           targets: ${{ matrix.platform == 'macos-latest' && 'aarch64-apple-darwin,x86_64-apple-darwin' || '' }}
 
+      - name: Rust cache
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+
       - name: Install Linux dependencies
-        if: matrix.platform == 'ubuntu-latest'
+        if: matrix.platform == 'ubuntu-22.04'
         run: |
           sudo apt-get update
           sudo apt-get install -y libwebkit2gtk-4.1-dev build-essential curl wget file libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev patchelf libdbus-1-dev pkg-config
@@ -66,4 +76,5 @@ jobs:
           releaseBody: "Cross-platform portable builds for Windows, macOS, and Linux."
           releaseDraft: true
           prerelease: false
+          uploadPlainBinary: ${{ matrix.platform == 'windows-latest' }}
           args: ${{ matrix.args }}
